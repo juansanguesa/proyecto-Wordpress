@@ -1,0 +1,88 @@
+version: "3.9"
+
+services:
+  db:
+    image: mariadb:11
+    container_name: wp-db
+    restart: always
+
+    # Variables de entorno: credenciales y nombre de la base de datos de WordPress.
+    # IMPORTANTE: en la documentación final no pongas las contraseñas reales en claro.
+    environment:
+      MYSQL_DATABASE: wordpress_db       # Nombre de la BD que usará WordPress
+      MYSQL_USER: wp_user                # Usuario SQL solo para WordPress
+      MYSQL_PASSWORD: wp_user_password   # Contraseña de ese usuario
+      MYSQL_ROOT_PASSWORD: root_password # Contraseña del superusuario de la BD
+
+    # Volumen persistente para que la base de datos NO se pierda al apagar contenedores.
+    volumes:
+      - db_data:/var/lib/mysql
+
+    # No exponemos el puerto al exterior → más seguro.
+    # Solo es accesible desde la red interna definida por Compose.
+    networks:
+      - wp-net
+
+  wordpress:
+    image: wordpress:6.6-apache
+    container_name: wp-app
+    depends_on:
+      - db
+    restart: always
+
+    # Variables que WordPress usa en la instalación inicial
+    environment:
+      WORDPRESS_DB_HOST: db:3306          # Nombre del servicio 'db' + puerto interno
+      WORDPRESS_DB_USER: wp_user
+      WORDPRESS_DB_PASSWORD: wp_user_password
+      WORDPRESS_DB_NAME: wordpress_db
+
+      # Buenas prácticas:
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_DEBUG', false);                // Desactivar debug en entorno "producción"
+        define('DISALLOW_FILE_EDIT', true);       // Evita que editen PHP desde el dashboard (seguridad)
+        define('AUTOMATIC_UPDATER_DISABLED', false); // Permitimos auto-updates menores
+
+    # Mapeamos el puerto 8080 del host → 80 del contenedor Apache de WordPress.
+    # Luego accedemos vía http://localhost:8080
+    ports:
+      - "8080:80"
+
+    # Volumen persistente solo para wp-content (plugins, temas, subidas)
+    # Así no se pierde el trabajo visual ni los plugins.
+    volumes:
+      - wp_content:/var/www/html/wp-content
+
+    networks:
+      - wp-net
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: wp-phpmyadmin
+    depends_on:
+      - db
+    restart: always
+
+    environment:
+      PMA_HOST: db
+      PMA_USER: root
+      PMA_PASSWORD: root_password
+      UPLOAD_LIMIT: 64M
+
+    # Exponemos phpMyAdmin en el puerto 8081 para poder gestionar la BD fácilmente.
+    ports:
+      - "8081:80"
+
+    networks:
+      - wp-net
+
+# Volúmenes nombrados: datos persistentes que sobreviven aunque pares/borras los contenedores.
+volumes:
+  db_data:
+  wp_content:
+
+# Red interna compartida por los servicios.
+# Evita que la base de datos sea accesible desde fuera.
+networks:
+  wp-net:
+    driver: bridge
